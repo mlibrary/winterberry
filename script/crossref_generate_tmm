@@ -1,0 +1,73 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Script generates a Crossref metadata submission from
+# TMM report spreadsheet.
+
+require 'optparse'
+require 'ostruct'
+require 'os'
+
+# Determine the root directory of the code base.
+script_dir = File.expand_path(File.dirname(__FILE__))
+root_dir = File.dirname(script_dir)
+
+require_relative File.join(root_dir, "lib", "logger")
+
+script_logger = UMPTG::Logger.create(logger_fp: STDOUT)
+
+# Process the script parameters.
+options = OpenStruct.new
+options.output_file = nil
+option_parser = OptionParser.new do |opts|
+  opts.banner = "Usage: #{File.basename(__FILE__)} tmm_csv_file [tmm_csv_file...]"
+  opts.on_tail('-h', '--help', 'Print this help message') do
+    script_logger.info(opts)
+    exit 0
+  end
+end
+option_parser.parse!(ARGV)
+if ARGV.count < 1
+  script_logger.info(option_parser.help)
+  return
+end
+
+# Process the command line parameters.
+tmm_csv_file_list = ARGV
+
+require 'json'
+require 'csv'
+
+isbn2rows = {}
+tmm_csv_file_list.each do |tmm_csv_file|
+  script_logger.info("*" * 10 + " #{tmm_csv_file} " + "*" * 10)
+  tmm_csv_file = File.expand_path(tmm_csv_file)
+  unless File.exist?(tmm_csv_file)
+    script_logger.error("invalid EPUB file path #{tmm_csv_file}.")
+    next
+  end
+  script_logger.info("Reviewing #{File.basename(tmm_csv_file)}")
+  STDOUT.flush
+
+  tmm_csv = CSV.parse(
+          File.read(tmm_csv_file),
+          :headers => true,
+          :return_headers => false
+        )
+
+  tmm_csv.each do |tmm_row|
+    primaryISBN = (tmm_row['PrimaryISBN'] || "").gsub(/-/, '')
+    if primaryISBN.empty?
+      script_logger.info("\"#{tmm_row['Title']}\" missing primary ISBN")
+      next
+    end
+    if isbn2rows.key?(primaryISBN)
+      isbn2rows[primaryISBN] << tmm_row
+      script_logger.info("#{primaryISBN} adding row #{tmm_row['EAN']}")
+    else
+      isbn2rows[primaryISBN] = [tmm_row]
+      script_logger.info("#{primaryISBN} new row #{tmm_row['EAN']}")
+    end
+  end
+end
+script_logger.info("count:#{isbn2rows.count}")
