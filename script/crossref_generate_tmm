@@ -35,10 +35,195 @@ end
 # Process the command line parameters.
 tmm_csv_file_list = ARGV
 
-require 'json'
+require 'nokogiri'
 require 'csv'
 
-isbn2rows = {}
+# xsi:schemaLocation="http://www.crossref.org/schema/5.4.0 https://www.crossref.org/schemas/crossref5.4.0.xsd">
+XML_PATTERN = <<-XMARK
+<?xml version="1.0" encoding="utf-8"?>
+<doi_batch version="5.4.0" xmlns="http://www.crossref.org/schema/5.4.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+>
+<head>
+<doi_batch_id>umpre-mps-list-%s-submission</doi_batch_id>
+<timestamp>%s</timestamp>
+<depositor>
+<depositor_name>scpo</depositor_name>
+<email_address>mpub.xref@gmail.com</email_address>
+</depositor>
+<registrant>%s</registrant>
+</head>
+<body>
+</body>
+</doi_batch>
+XMARK
+
+class Format
+  attr_reader :isbn, :media_type
+
+  def initialize(i, m)
+    @isbn = (i || "").gsub(/-/, '')
+    m = (m || "").downcase
+
+    case
+    when m.start_with?("all ebooks")
+      @media_type = "electronic"
+    else
+      @media_type = "print"
+    end
+  end
+
+  def to_xml
+    return "<isbn media_type=\"#{@media_type}\">#{@isbn}</>"
+  end
+end
+
+class Contributor
+  attr_reader :first_name, :last_name, :suffix, \
+        :role, :primary
+
+  def initialize(fname, lname, suf, rl, pm)
+    @first_name = fname
+    @last_name = lname
+    @suffix = (suf || "")
+    @role = (rl || "").downcase
+    @role = "editor" if @role == "series editor"
+    @primary = (pm || "").downcase
+  end
+
+  def to_xml
+    seq = @primary == 'y' ? "first" : "additional"
+    return  "<person_name contributor_role=\"#{@role}\" sequence=\"#{seq}\">" + \
+            "<given_name>#{@first_name}</given_name>" + \
+            "<surname>#{@last_name}</surname>" + \
+            "</person_name>"
+  end
+end
+
+class Monograph
+  attr_reader :active
+
+  def initialize(tmm_row = nil)
+    @active = false
+    @rows = []
+    @contrib = []
+    @formats = []
+
+    add(tmm_row) unless tmm_row.nil?
+  end
+
+  def active?
+    return @active == true
+  end
+
+  def add(tmm_row)
+    @rows << tmm_row
+    @active = ((tmm_row['BISACStatus'] || "").downcase == 'active') unless @active
+  end
+
+  def language
+    lang = (@rows.first['PrimaryLanguage'] || "").downcase
+    return (lang == "english" or lang.empty?) ? "en" : lang
+  end
+
+  def contributors
+    if @contrib.empty?
+      (1..4).each do |n|
+        type = (@rows.first["AuthorType#{n}"] || "").strip
+        next if type.empty?
+
+        @contrib << Contributor.new(
+                        @rows.first["AuthorFirstName#{n}"],
+                        @rows.first["AuthorLastName#{n}"],
+                        @rows.first["AuthorSuffix#{n}"],
+                        type,
+                        @rows.first["PrimaryAuthor#{n}"]
+                      )
+      end
+    end
+    return @contrib
+  end
+
+  def title
+    return (@rows.first['TitlePrefix'] || "") + \
+          (@rows.first['Title'] || "")
+  end
+
+  def subtitle
+    return (@rows.first['Subtitle'] || "")
+  end
+
+  def year
+    return (@rows.first['EBC Year'] || @rows.first['CopyrightYear'] || "")
+  end
+
+  def formats
+    if @formats.empty?
+      @rows.each do |r|
+        @formats << Format.new(
+                      r['EAN'],
+                      r['Format']
+                    )
+      end
+    end
+    return @formats
+  end
+
+  def publisher
+    return (@rows.first['Publisher'] || @rows.first['Imprint'] || "")
+  end
+
+  def publisher_location
+    return (@rows.first['Publisher Location'] || "Ann Arbor, MI")
+  end
+
+  def doi
+    return (@rows.first['DOI'] || "").delete_prefix("https://doi.org/")
+  end
+
+  def to_xml
+    markup = "<book book_type=\"monograph\"><book_metadata language=\"#{language}\">"
+    if contributors.count > 0
+      markup += "<contributors>"
+      contributors.each do |contrib|
+        markup += contrib.to_xml
+      end
+      markup += "</contributors>"
+    end
+
+    markup += "<titles>"
+    markup += "<title>#{title}</title>"
+    markup += "<subtitle>#{subtitle}</subtitle>" unless subtitle.empty?
+    markup += "</titles>"
+
+    markup += "<publication_date>"
+    markup += "<year>#{year}</year>"
+    markup += "</publication_date>"
+
+    print_formats = formats.select {|f| f.media_type == "print" }
+    elec_formats = formats.select {|f| f.media_type == "electronic" }
+    markup += print_formats.first.to_xml unless print_formats.empty?
+    elec_formats.each {|f| markup += f.to_xml }
+
+    markup += "<publisher>"
+    markup += "<publisher_name>#{publisher}</publisher_name>"
+    markup += "<publisher_place>#{publisher_location}</publisher_place>"
+    markup += "</publisher>"
+
+    markup += "<doi_data>"
+    markup += "<doi>#{doi}</doi>"
+    markup += "</doi_data>"
+
+    markup += "</book_metadata></book>"
+  end
+
+  def self.title(tmm_row)
+    return (tmm_row['TitlePrefix'] || "") + \
+          (tmm_row['Title'] || "") + ': ' + \
+          (tmm_row['Subtitle'] || "")
+  end
+end
+
+monograph_list = {}
 tmm_csv_file_list.each do |tmm_csv_file|
   script_logger.info("*" * 10 + " #{tmm_csv_file} " + "*" * 10)
   tmm_csv_file = File.expand_path(tmm_csv_file)
@@ -56,18 +241,50 @@ tmm_csv_file_list.each do |tmm_csv_file|
         )
 
   tmm_csv.each do |tmm_row|
-    primaryISBN = (tmm_row['PrimaryISBN'] || "").gsub(/-/, '')
-    if primaryISBN.empty?
-      script_logger.info("\"#{tmm_row['Title']}\" missing primary ISBN")
-      next
-    end
-    if isbn2rows.key?(primaryISBN)
-      isbn2rows[primaryISBN] << tmm_row
-      script_logger.info("#{primaryISBN} adding row #{tmm_row['EAN']}")
+    full_title = Monograph.title(tmm_row)
+    if monograph_list.key?(full_title)
+      monograph_list[full_title].add(tmm_row)
+      #script_logger.info("#{full_title} adding row #{tmm_row['EAN']}")
     else
-      isbn2rows[primaryISBN] = [tmm_row]
-      script_logger.info("#{primaryISBN} new row #{tmm_row['EAN']}")
+      monograph_list[full_title] = Monograph.new(tmm_row)
+      #script_logger.info("#{full_title} new row #{tmm_row['EAN']}")
     end
   end
+  script_logger.info("count:#{monograph_list.count}")
+
+  active_list = monograph_list.values.select {|t| t.active? }
+  script_logger.info("active:#{active_list.count}")
+
+  time = Time.now
+  # [Y0001]-[M01]-[D01]T[H01]:[m01]:[s01][Z]
+  batch_id = "#{time.strftime("%Y-%m-%dT%H:%M:%S")}#{sprintf("%03d:00", time.utc_offset/3600)}"
+
+  # [Y0001][M01][D01][H01][m01][s01]00000
+  timestamp = time.strftime("%Y%m%d%H%M%S") + "00000"
+
+  parameters = {
+      "BATCH_ID" => batch_id,
+      "TIMESTAMP" => timestamp,
+      "UMP_REGISTRANT" => "MPublishing"
+    }
+
+  xml_markup = sprintf(
+            XML_PATTERN,
+            parameters['BATCH_ID'],
+            parameters['TIMESTAMP'],
+            parameters['UMP_REGISTRANT']
+          )
+  xml_doc = Nokogiri::XML(xml_markup)
+  body_node = xml_doc.xpath("//*[local-name()='body']").first
+
+  monograph_list.values.each do |monograph|
+    body_node.add_child(monograph.to_xml) if monograph.active?
+  end
+
+  xml_file = File.join(
+        File.dirname(tmm_csv_file),
+        File.basename(tmm_csv_file, ".*") + ".xml"
+      )
+  File.write(xml_file, xml_doc.to_xml)
+  script_logger.info("saved file #{xml_file}")
 end
-script_logger.info("count:#{isbn2rows.count}")
