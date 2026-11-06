@@ -38,10 +38,14 @@ tmm_csv_file_list = ARGV
 require 'nokogiri'
 require 'csv'
 
-# xsi:schemaLocation="http://www.crossref.org/schema/5.4.0 https://www.crossref.org/schemas/crossref5.4.0.xsd">
+# Crossref metadata submission XML markup
+# schemaLocation causes an issue with my XML application, so not used for
+# development. Should be included for production use.
+# xsi:schemaLocation="http://www.crossref.org/schema/5.4.0 https://www.crossref.org/schemas/crossref5.4.0.xsd"
 XML_PATTERN = <<-XMARK
 <?xml version="1.0" encoding="utf-8"?>
 <doi_batch version="5.4.0" xmlns="http://www.crossref.org/schema/5.4.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+xsi:schemaLocation="http://www.crossref.org/schema/5.4.0 https://www.crossref.org/schemas/crossref5.4.0.xsd"
 >
 <head>
 <doi_batch_id>umpre-mps-list-%s-submission</doi_batch_id>
@@ -57,6 +61,7 @@ XML_PATTERN = <<-XMARK
 </doi_batch>
 XMARK
 
+# Represents a title format, the ISBN and media type.
 class Format
   attr_reader :isbn, :media_type
 
@@ -77,6 +82,8 @@ class Format
   end
 end
 
+# Represents a title contributor.
+# Needs to be update to support organizations.
 class Contributor
   attr_reader :first_name, :last_name, :suffix, \
         :role, :primary
@@ -92,13 +99,17 @@ class Contributor
 
   def to_xml
     seq = @primary == 'y' ? "first" : "additional"
+    suf_markup = @suffix.empty? ? "" : "<suffix>#{@suffix}</suffix>"
     return  "<person_name contributor_role=\"#{@role}\" sequence=\"#{seq}\">" + \
             "<given_name>#{@first_name}</given_name>" + \
             "<surname>#{@last_name}</surname>" + \
+            suf_markup + \
             "</person_name>"
   end
 end
 
+# Represents a monograph consisting of
+# multiple formats.
 class Monograph
   attr_reader :active
 
@@ -120,11 +131,13 @@ class Monograph
     @active = ((tmm_row['BISACStatus'] || "").downcase == 'active') unless @active
   end
 
+  # Needs to be updated to support other languages.
   def language
     lang = (@rows.first['PrimaryLanguage'] || "").downcase
     return (lang == "english" or lang.empty?) ? "en" : lang
   end
 
+  # Needs to be updated to support organizations.
   def contributors
     if @contrib.empty?
       (1..4).each do |n|
