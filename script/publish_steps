@@ -212,7 +212,8 @@ monograph_id_list.each do |monograph_id|
       # the press directory using the monograph ISBNs.
       monograph_dir = isbn = nil
       manifest.isbn.each do |format,bn|
-        monograph_dir_list = Dir.glob(File.join(monograph_press_dir, bn.gsub(/-/, '') + "*"))
+        isbn = bn.gsub(/-/, '')
+        monograph_dir_list = Dir.glob(File.join(monograph_press_dir, isbn + "*"))
         if monograph_dir_list.empty?
           script_logger.warn("monograph directory using id #{bn} not found.")
         else

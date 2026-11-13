@@ -20,7 +20,7 @@ script_logger = UMPTG::Logger.create(logger_fp: STDOUT)
 options = OpenStruct.new
 options.output_file = nil
 option_parser = OptionParser.new do |opts|
-  opts.banner = "Usage: #{File.basename(__FILE__)} tmm_csv_file [tmm_csv_file...]"
+  opts.banner = "Usage: #{File.basename(__FILE__)} tmm_file [tmm_file...]"
   opts.on_tail('-h', '--help', 'Print this help message') do
     script_logger.info(opts)
     exit 0
@@ -33,10 +33,14 @@ if ARGV.count < 1
 end
 
 # Process the command line parameters.
-tmm_csv_file_list = ARGV
+tmm_file_list = ARGV
 
 require 'nokogiri'
 require 'csv'
+require 'xsv'
+
+require_relative File.join(root_dir, 'lib', 'fulcrum', 'manifest')
+require_relative File.join(root_dir, 'lib', 'services')
 
 # Crossref metadata submission XML markup
 # schemaLocation causes an issue with my XML application, so not used for
@@ -118,6 +122,8 @@ class Monograph
     @rows = []
     @contrib = []
     @formats = []
+    @resource = ""
+    @service = nil
 
     add(tmm_row) unless tmm_row.nil?
   end
@@ -193,6 +199,22 @@ class Monograph
     return (@rows.first['DOI'] || "").delete_prefix("https://doi.org/")
   end
 
+  def resource
+    if @resource.empty?
+      isbn = (@rows.first['PrimaryISBN'] || "")
+      unless isbn.empty?
+        # Create the serivce for retrieving the NOID manifest.
+        @service = UMPTG::Services::Heliotrope.new() if @service.nil?
+        manifest_body_list = @service.monograph_export(identifier: isbn)
+        manifest = UMPTG::Fulcrum::Manifest::Document.new(
+                      csv_body: manifest_body_list[isbn].first
+                    )
+        @resource = manifest.monograph_row['link'][12..-3] unless manifest.nil?
+      end
+    end
+    return @resource
+  end
+
   def to_xml
     markup = "<book book_type=\"monograph\"><book_metadata language=\"#{language}\">"
     if contributors.count > 0
@@ -224,6 +246,7 @@ class Monograph
 
     markup += "<doi_data>"
     markup += "<doi>#{doi}</doi>"
+    markup += "<resource>#{resource}</resource>"
     markup += "</doi_data>"
 
     markup += "</book_metadata></book>"
@@ -237,18 +260,40 @@ class Monograph
 end
 
 monograph_list = {}
-tmm_csv_file_list.each do |tmm_csv_file|
-  script_logger.info("*" * 10 + " #{tmm_csv_file} " + "*" * 10)
-  tmm_csv_file = File.expand_path(tmm_csv_file)
-  unless File.exist?(tmm_csv_file)
-    script_logger.error("invalid EPUB file path #{tmm_csv_file}.")
+tmm_file_list.each do |tmm_file|
+  script_logger.info("*" * 10 + " #{tmm_file} " + "*" * 10)
+  tmm_csv_file = File.expand_path(tmm_file)
+  unless File.exist?(tmm_file)
+    script_logger.error("invalid TMM file path #{tmm_file}.")
     next
   end
-  script_logger.info("Reviewing #{File.basename(tmm_csv_file)}")
+  script_logger.info("processing #{File.basename(tmm_file)}")
   STDOUT.flush
 
+  if File.extname(tmm_file) == ".xlsx" or File.extname(tmm_file) == ".xls"
+    #x = Xsv::Workbook.open(tmm_file)
+    x = Xsv.open(tmm_file)
+    puts "sheets=#{x.inspect}"
+    sheet = x.sheets_by_name("Sheet1").first
+    if sheet.nil?
+      puts "Sheet 'Sheet1' not found. Attempt to use first sheet."
+      sheet = x.sheets[0] if x.sheets.count > 0
+    end
+    raise "Error: no sheets for #{tmm_file}" if sheet.nil?
+
+    tmm_body_list = []
+    sheet.each do |row|
+      next if row.compact.empty?
+      tmm_body_list << CSV.generate_line(row)
+    end
+    tmm_body_list.delete_at(2)
+    tmm_body_list.delete_at(0)
+  else
+    tmm_body_list = File.open(tmm_file).readlines
+  end
+
   tmm_csv = CSV.parse(
-          File.read(tmm_csv_file),
+          tmm_body_list.join,
           :headers => true,
           :return_headers => false
         )
