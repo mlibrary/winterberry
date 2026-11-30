@@ -3,6 +3,7 @@ module UMPTG::XHTML::Pipeline
   Dir.glob(rq_path).each {|f| require_relative(f) }
 
   FILTERS = {
+        xhtml_b10_copyright: UMPTG::XHTML::Pipeline::Filter::B10CopyrightFilter,
         xhtml_img_alttext: UMPTG::XHTML::Pipeline::Filter::ImgAltTextFilter,
         xhtml_empty_header: UMPTG::XHTML::Pipeline::Filter::EmptyHeaderFilter,
         xhtml_empty_link: UMPTG::XHTML::Pipeline::Filter::EmptyLinkFilter,
