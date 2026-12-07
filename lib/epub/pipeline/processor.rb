@@ -12,16 +12,16 @@ module UMPTG::EPUB::Pipeline
               logger: logger
           }
 
-      a[:css_processor] = UMPTG::CSS::Processor("CSSProcessor", options: options, logger: logger) \
+      a[:css_processor] = UMPTG::CSS::Processor("CSSProcessor", filters: filters, options: options, logger: logger) \
                  if processors[:css_processor].nil?
-      a[:ncx_processor] = UMPTG::EPUB::NCX::Processor("NCXProcessor", options: options, logger: logger) \
+      a[:ncx_processor] = UMPTG::EPUB::NCX::Processor("NCXProcessor", filters: filters, options: options, logger: logger) \
                  if processors[:ncx_processor].nil?
-      a[:oebps_processor] = UMPTG::EPUB::OEBPS::Processor("OEBPSProcessor", options: options, logger: logger) \
+      a[:oebps_processor] = UMPTG::EPUB::OEBPS::Processor("OEBPSProcessor", filters: filters, options: options, logger: logger) \
                  if processors[:oebps_processor].nil?
       a[:xhtml_processor] = processors[:xhtml_processor].nil? ? \
-                  UMPTG::EPUB::XHTML::Processor("XHTMLProcessor", options: options, logger: logger) : \
+                  UMPTG::EPUB::XHTML::Processor("XHTMLProcessor", filters: filters, options: options, logger: logger) : \
                   processors[:xhtml_processor]
-      a[:xml_processor] = UMPTG::XML::Processor("XMLProcessor", options: options, logger: logger) \
+      a[:xml_processor] = UMPTG::XML::Processor("XMLProcessor", filters: filters, options: options, logger: logger) \
                  if processors[:xml_processor].nil?
 
       super(a)
