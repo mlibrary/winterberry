@@ -1,0 +1,79 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Script for resolving a DOI
+
+require 'optparse'
+require 'ostruct'
+require 'os'
+
+# Determine the root directory of the code base.
+script_dir = File.expand_path(File.dirname(__FILE__))
+root_dir = File.dirname(script_dir)
+
+require_relative File.join(root_dir, "lib", "logger")
+
+script_logger = UMPTG::Logger.create(logger_fp: STDOUT)
+
+# Process the script parameters.
+options = OpenStruct.new
+options.manifest_file = nil
+options.normalize = false
+options.filter_list = []
+option_parser = OptionParser.new do |opts|
+  opts.banner = "Usage: #{File.basename(__FILE__)} xml_file [xml_file...]"
+  opts.on_tail('-h', '--help', 'Print this help message') do
+    script_logger.info(opts)
+    exit 0
+  end
+end
+option_parser.parse!(ARGV)
+if ARGV.count < 0
+  script_logger.info(option_parser.help)
+  return
+end
+
+# Process the command line parameters.
+xml_file_list = ARGV
+
+require 'nokogiri'
+
+xml_file_list.each do |xml_file|
+  xml_file = File.expand_path(xml_file)
+  unless File.file?(xml_file)
+    script_logger.error("invalid XML file")
+    next
+  end
+
+  body_doc = Nokogiri::XML(File.read(xml_file))
+  p_node_list = body_doc.xpath("//*[local-name()='p']")
+  #p_node.children.each {|n| puts "#{n.name} #{n.type}" }
+
+  p_node_list.each do |p_node|
+    tn = p_node.children.collect {|c| c if c.text? }
+    puts "yes" if (tn.join =~ /([Tt]able\s+[0-9A-I]+\.[0-9]+)/)
+
+    content = p_node.inner_html
+    str = []
+    loop do
+      do_break = true
+      content.match(/([Tt]able\s+[0-9A-I]+\.[0-9]+)/) do |m|
+        str << content[0..(m.begin(1)-1)] unless m.begin(1) == 0
+        ndx = m.end(1)
+        doi = nil
+        if doi.nil?
+          str << "<span>#{m[1]}</span>"
+        else
+          str << "<a href=\"#{doi}\">#{m[1]}</a>"
+        end
+        content = content[ndx..-1]
+        do_break = false
+      end
+      break if do_break
+    end
+    unless str.empty?
+      str << content
+      puts str.join
+    end
+  end
+end
