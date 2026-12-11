@@ -2,24 +2,7 @@ module UMPTG::XHTML::Pipeline::Filter
 
   class TableLinkFilter < UMPTG::XML::Pipeline::Filter
 
-    XPATH = <<-SXPATH
-    //*[
-    local-name()='section'
-    ]//*[
-    local-name()!='a'
-    and local-name()!='li'
-    and normalize-space(text())
-    ]
-    SXPATH
-=begin
-    //*[
-    nokogiri:regex(., "[Tt]able[ ]+[0-9]+\.[0-9]+")
-    ]
-=end
-=begin
-    and not(*)
-=end
-
+    # 9781951538866_SpencerV2 Figure/Table mapping
     TABLE2DOI = {
 "Table 4.1" => "https://doi.org/10.3998/mpub.12986695.cmp.248",
 "Table 4.2" => "https://doi.org/10.3998/mpub.12986695.cmp.249",
@@ -652,6 +635,29 @@ module UMPTG::XHTML::Pipeline::Filter
 
     }
 
+    XPATH = <<-SXPATH
+    //*[
+    local-name()='section'
+    ]//*[
+    local-name()!='a'
+    and local-name()!='li'
+    and normalize-space(text())
+    ]
+    SXPATH
+
+    XPATH_RETURN = <<-RXPATH
+    ./ancestor-or-self::*[
+    local-name()='figure'
+    or local-name()='table'
+    or local-name()='h1'
+    or local-name()='h2'
+    or (
+    local-name()='p'
+    and starts-with(@class,'Notein')
+    )
+    ]
+    RXPATH
+
     def initialize(process, options: {})
       super(
               process,
@@ -661,6 +667,12 @@ module UMPTG::XHTML::Pipeline::Filter
             )
       @table_regexp = Regexp.new(/([Tt]able\s+[0-9A-I]+\.[0-9]+)/)
       @figure_regexp = Regexp.new(/([Ff]igure\s+[0-9A-I]+\.[0-9]+)/)
+
+      @regexp_handler = Class.new {
+        def regex(node_set, regex)
+          node_set.find_all { |node| node['some_attribute'] =~ /#{regex}/ }
+        end
+      }.new
     end
 
     def review(issue, options: {})
@@ -669,55 +681,63 @@ module UMPTG::XHTML::Pipeline::Filter
               options: options
            )
 
-      #regex = @table_regexp
-      regex = @figure_regexp
+      regex = @table_regexp
+      #regex = @figure_regexp
 
       tn = issue.content.children.collect {|c| c if c.text? }
       return unless (tn.join =~ regex)
 
-=begin
-      case
-      when (tn.join =~ @table_regexp)
-        regex = @table_regexp
-      when (tn.join =~ @figure_regexp)
-        regex = @figure_regexp
-      else
-        return
-      end
-=end
+      return if issue.content.xpath(XPATH_RETURN).count > 0
+
       entry = options[:entry]
 
-      str = []
-      ndx = 0
-      content = issue.content.inner_html
-      loop do
-        do_break = true
-        content.match(regex) do |m|
-          str << content[0..(m.begin(1)-1)] unless m.begin(1) == 0
-          ndx = m.end(1)
-          doi = TABLE2DOI[m[1]]
-          if doi.nil?
-            str << m[1]
-          else
-            str << "<a href=\"#{doi}\">#{m[1]}</a>"
+      tn2 = tn.select {|c| (!c.nil? and c.content =~ regex) }
+=begin
+      puts "*****"
+      puts "#{File.basename(entry.name)},#{issue.content.name},node=#{tn2.count}"
+      #puts issue.content.inner_html
+      tn.each {|c| puts c.content unless c.nil? }
+=end
+
+      tn2.each do |t|
+        #puts "t=#{t.parent.name}"
+        str = []
+        content = t.content
+        doi_found = false
+        loop do
+          do_break = true
+          content.match(regex) do |m|
+            str << content[0..(m.begin(1)-1)] unless m.begin(1) == 0
+            doi = TABLE2DOI[m[1]]
+            if doi.nil?
+              str << m[1]
+              #str << "<span style=\"text-decoration:underline;\">[[#{m[1]}]]</span>"
+            else
+              str << "<a href=\"#{doi}\">#{m[1]}</a>"
+              doi_found = true
+            end
+            content = content[m.end(1)..-1]
+            do_break = false
           end
-          content = content[ndx..-1]
-          do_break = false
+          break if do_break
         end
-        break if do_break
+        if doi_found and !str.empty?
+          #puts "doi_found=#{doi_found}"
+
+          str << content
+          issue.actions << UMPTG::XML::Pipeline::Actions::MarkupAction.new(
+                  issue,
+                  options: {
+                        reference_node: t,
+                        action: :replace_node,
+                        markup: str.join,
+                        info_message: \
+                            "#{issue.name}, found table/figure references to link"
+                      }
+               )
+        end
       end
-      unless str.empty?
-        str << content
-        issue.actions << UMPTG::XML::Pipeline::Actions::MarkupAction.new(
-                issue,
-                options: {
-                      action: :replace_content,
-                      markup: str.join,
-                      info_message: \
-                          "#{issue.name}, found table/figure references to link"
-                    }
-             )
-      end
+      #puts "*****"
     end
   end
 end
