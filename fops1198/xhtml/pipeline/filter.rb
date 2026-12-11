@@ -5,6 +5,8 @@ module UMPTG::XHTML::Pipeline
   FFILTERS = {
         xhtml_table_link: UMPTG::XHTML::Pipeline::Filter::TableLinkFilter,
         xhtml_figure_id: UMPTG::XHTML::Pipeline::Filter::FigureIdFilter,
+        xhtml_figure_caption: UMPTG::XHTML::Pipeline::Filter::FigureCaptionFilter,
+        xhtml_note_fix: UMPTG::XHTML::Pipeline::Filter::NoteFixFilter,
       }
 
   def self.FILTERS
