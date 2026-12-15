@@ -58,7 +58,7 @@ epub_file_list.each do |epub_file|
   #log_file = File.join(File.dirname(epub_file), \
   #      File.basename(epub_file, ".*") +"_epubcheck_v" + options.version.gsub(/\./, '_') + ".xml")
   UMPTG::EPUBCheck.check_file(
-      epub_file: epub_file,
+      epub_file,
       logfile: log_file,
       version: options.version
       )

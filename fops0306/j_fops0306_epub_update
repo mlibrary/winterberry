@@ -118,7 +118,7 @@ epub_file_list.each do |epub_file|
     if options.epubcheck
       log_file = File.join(File.dirname(new_epub_file), File.basename(new_epub_file, ".*") + "_epubcheck.xml")
       UMPTG::EpubCheck.check_file(
-          epub_file: new_epub_file,
+          new_epub_file,
           :logfile => log_file
           )
     end

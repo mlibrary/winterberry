@@ -2,24 +2,28 @@ module UMPTG
   class EPUBCheck
     JAR_PATH = File.join(__dir__, 'epubcheck', 'v%s', 'epubcheck.jar')
     OPTS_STR_VERSION = "--version -q"
+    OPTS_STR_EPUB = "-q \"%s\""
+    OPTS_STR_EPUBDIR = "-q -mode exp \"%s\""
+=begin
     OPTS_STR_EPUB = "-q -o \"%s\" \"%s\""
     OPTS_STR_EPUBDIR = "-q -o \"%s\" -mode exp \"%s\""
+=end
     CMD_STR_ALL = "java -jar \"%s\" %s"
 
     VERSIONS = [
           "4.2.6",
           "5.1.0",
           "5.2.1",
-          "5.3.0"
+          "5.3.0",
+          "5.4.0",
         ]
 
-    def self.check_file(args = {})
-      epub_file = args[:epub_file]
-      log_file = args[:logfile]
-      version = args[:version]
+    def self.check_file(epub_file, logfile: nil, version: VERSIONS.last)
+      logfile = (logfile || "").strip
 
-      cmd_str = File.directory?(epub_file) ? OPTS_STR_EPUBDIR : OPTS_STR_EPUB
-      java_cmd_str = sprintf(cmd_str, log_file, epub_file)
+      cmd_str = logfile.empty? ? "" : "-o \"#{logfile}\" "
+      cmd_str += File.directory?(epub_file) ? OPTS_STR_EPUBDIR : OPTS_STR_EPUB
+      java_cmd_str = sprintf(cmd_str, epub_file)
       execute(
             options: java_cmd_str,
             version: version

@@ -57,7 +57,7 @@ dirpath_list.each do |dirpath|
   if options.epubcheck
     log_file = File.join(File.dirname(epub_file), File.basename(epub_file, ".*") + "_epubcheck.xml")
     UMPTG::EPUBCheck.check_file(
-          epub_file: epub_file,
+          epub_file,
           logfile: log_file,
           version: UMPTG::EPUBCheck.versions_default
         )
