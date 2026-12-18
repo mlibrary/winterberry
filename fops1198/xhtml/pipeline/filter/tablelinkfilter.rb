@@ -667,12 +667,14 @@ module UMPTG::XHTML::Pipeline::Filter
             )
       @table_regexp = Regexp.new(/([Tt]able\s+[0-9A-I]+\.[0-9]+)/)
       @figure_regexp = Regexp.new(/([Ff]igure\s+[0-9A-I]+\.[0-9]+)/)
-
+      #@regexp = Regexp.new(/([Tt]able\s+[0-9A-I]+\.[0-9]+|[Ff]igure\s+[0-9A-I]+\.[0-9]+)/)
+=begin
       @regexp_handler = Class.new {
         def regex(node_set, regex)
           node_set.find_all { |node| node['some_attribute'] =~ /#{regex}/ }
         end
       }.new
+=end
     end
 
     def review(issue, options: {})
